@@ -1,36 +1,15 @@
 repos:
--   repo: https://github.com/charliermarsh/ruff-pre-commit
-    rev: 'v0.17.5'
-    hooks:
-      - id: ruff
-        args: [--fix, --exit-non-zero-on-fix, --show-fixes]
-
--   repo: https://github.com/psf/black
-    rev: 23.1.0
-    hooks:
-      - id: black
+- repo: https://github.com/astral-sh/ruff-pre-commit
+  rev: v0.17.5
+  hooks:
+    - id: ruff-check
+      args: [ --fix ]
+    - id: ruff-format
 
 -   repo: https://github.com/RobertCraigie/pyright-python
-    rev: v1.1.396
+    rev: v1.1.414
     hooks:
       - id: pyright
-        additional_dependencies:
-          - types-requests
-          - pydantic
-          - click
-          - rich
-          - msgpack
-          - PyNaCl
-          - b2sdk
-          - lz4
-          - yappi
-          - toml
-          - fastapi
-          - uvicorn
-          - typer
-          - natsort
-          - sse-starlette
-          - blacknoise
 
 -   repo: https://github.com/pre-commit/mirrors-eslint
     rev: v9.19.0

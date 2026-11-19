@@ -17,14 +17,22 @@ dependencies = [
     "lz4",
 ]
 
+[dependency-groups]
+dev = [
+    "pre-commit>=4.7.0",
+    "pyright>=1.1.414",
+    "ruff>=0.17.5",
+]
+
 [project.scripts]
 backathon = "backathon.cmdline.main:main"
 
-[tool.black]
-target-version = ["py311"]
-line-length = 90
+[tool.pyright]
+venvPath = "."
+venv = ".venv"
 
 [tool.ruff]
+line-length = 90
 
 [tool.ruff.lint]
 select = ["E", "F", "W", "B", "TID25", "I", "DTZ"]
@@ -36,3 +44,4 @@ ban-relative-imports = "all"
 
 [tool.ruff.lint.isort]
 force-single-line = true
+
