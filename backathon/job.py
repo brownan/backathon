@@ -6,15 +6,19 @@ import enum
 import json
 import logging
 import traceback
+from typing import TYPE_CHECKING
 from typing import Any
-from typing import Awaitable
-from typing import Callable
 
 from pydantic import BaseModel
 from pydantic import JsonValue
 
 from backathon.asyncutils import Bus
-from backathon.db import Database
+
+if TYPE_CHECKING:
+    from collections.abc import Awaitable
+    from collections.abc import Callable
+
+    from backathon.db import Database
 
 logger = logging.getLogger("backathon.job")
 
@@ -84,7 +88,7 @@ class JobInfo(BaseModel):
         job_event_bus.send(job_obj)
         return job_obj
 
-    def update(self, db: Database, job_event_bus: Bus[JobInfo]):
+    def update(self, db: Database, job_event_bus: Bus[JobInfo]) -> None:
         with db.cursor() as cursor:
             cursor.execute(
                 """
@@ -102,7 +106,7 @@ class JobInfo(BaseModel):
         job_event_bus.send(self)
 
     @classmethod
-    def get(cls, db: Database, job_id: int):
+    def get(cls, db: Database, job_id: int) -> JobInfo:
         return db.get(cls, "SELECT * FROM job WHERE id=%s", (job_id,))
 
 
@@ -134,7 +138,7 @@ class Job:
         self._info = info
         self._supervisor = supervisor
 
-    def update_progress(self, progress_info: dict[str, JsonValue]):
+    def update_progress(self, progress_info: dict[str, JsonValue]) -> None:
         if self._supervisor._current_job is not self:
             raise JobNotRunning()
         self._info.progress = progress_info
@@ -160,7 +164,7 @@ class JobSupervisor:
             self._db,
             self.job_updates,
             job_type=job_type,
-            start_time=datetime.datetime.now(tz=datetime.timezone.utc),
+            start_time=datetime.datetime.now(tz=datetime.UTC),
             kwargs=kwargs,
             status=Status.RUNNING,
         )
@@ -170,12 +174,12 @@ class JobSupervisor:
             info,
         )
 
-        def on_done(task: asyncio.Task):
+        def on_done(task: asyncio.Task) -> None:
             if self._current_job is None:
                 return
             info = self._current_job._info
             if info.status == Status.RUNNING:
-                info.end_time = datetime.datetime.now(tz=datetime.timezone.utc)
+                info.end_time = datetime.datetime.now(tz=datetime.UTC)
                 if task.cancelled():
                     info.status = Status.CANCELLED
                 elif (exc := task.exception()) is not None:

@@ -35,8 +35,44 @@ venv = ".venv"
 line-length = 90
 
 [tool.ruff.lint]
-select = ["E", "F", "W", "B", "TID25", "I", "DTZ"]
-ignore = ["E501", "B007", "B024", "B027", "B904", "B905"]
+extend-select = [
+    "ANN",
+    "B01",
+    "B03",
+    "B028",
+    "B91",
+    "C4",
+    "DTZ",
+    "E",
+    "F",
+    "FAST",
+    "FURB",
+    "G",
+    "I",
+    "LOG",
+    "PERF4",
+    "PLC02",
+    "PLW2",
+    "PTH",
+    "RET502",
+    "RET503",
+    "RET504",
+    "RUF",
+    "TC",
+    "TID",
+    "UP04",
+    "W",
+]
+ignore = [
+    "ANN401",
+    "ANN204",
+    "E5",
+    "PTH123",
+    "PTH208",
+    "PTH211",
+    "TC006",
+]
+
 unfixable = ["F841"]
 
 [tool.ruff.lint.flake8-tidy-imports]
