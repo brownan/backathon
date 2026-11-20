@@ -5,7 +5,7 @@ build-backend = "mcon.pybuild"
 [project]
 name = "backathon"
 version = "0.2.0"
-requires-python = ">=3.11"
+requires-python = ">=3.15"
 dependencies = [
     "msgpack",
     "PyNaCl",
@@ -15,13 +15,21 @@ dependencies = [
     "pydantic",
     "click==8.3.3",
     "lz4",
+    "fastapi[standard]",
+    "typer",
+    "natsort",
+    "sse-starlette",
+    "anyio",
+    "blacknoise",
 ]
 
 [dependency-groups]
 dev = [
+    "mcon",
     "pre-commit>=4.7.0",
     "pyright>=1.1.414",
     "ruff>=0.17.5",
+    "toml",
 ]
 
 [project.scripts]
@@ -30,6 +38,7 @@ backathon = "backathon.cmdline.main:main"
 [tool.pyright]
 venvPath = "."
 venv = ".venv"
+pythonVersion = "3.15"
 
 [tool.ruff]
 line-length = 90
