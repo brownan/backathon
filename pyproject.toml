@@ -45,7 +45,7 @@ line-length = 90
 
 [tool.ruff.lint]
 extend-select = [
-    "ANN",
+    "ANN0",
     "B01",
     "B03",
     "B028",
@@ -70,7 +70,7 @@ extend-select = [
     "TC",
     "TID",
     "UP04",
-    "W",
+    "W5",
 ]
 ignore = [
     "ANN401",

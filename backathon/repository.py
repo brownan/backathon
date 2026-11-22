@@ -8,12 +8,11 @@ import os.path
 import pathlib
 import secrets
 import sqlite3
-from typing import Awaitable
-from typing import Callable
+from collections.abc import Awaitable
+from collections.abc import Buffer
+from collections.abc import Callable
+from typing import Self
 from typing import cast
-
-from typing_extensions import Buffer
-from typing_extensions import Self
 
 import backathon.backup
 import backathon.garbage
@@ -30,12 +29,13 @@ from backathon.encryption.base import Payload
 from backathon.encryption.nacl import NaclEncrypter
 from backathon.encryption.null import NullEncrypter
 from backathon.exceptions import CorruptedRepository
-from backathon.job import JobCollection
+from backathon.job import Job
+from backathon.job import JobSupervisor
+from backathon.job import JobTypes
 from backathon.models import FSEntry
 from backathon.models import ObjIDType
 from backathon.proftools import perf_block
 from backathon.repoobject import RawPayload
-from backathon.signals import SignalBus
 from backathon.storage.base import StorageBase
 
 logger = logging.getLogger("backathon.repository")
@@ -48,12 +48,7 @@ class Backathon:
 
     def __init__(self, db: Database):
         self.db = db
-
-        self.jobs = JobCollection()
-        self.signals = SignalBus()
-        self.jobs.set_signal_bus(self.signals)
-
-        self.db.signal_bus = self.signals
+        self.job_supervisor = JobSupervisor(db)
 
     @classmethod
     def initialize(
@@ -159,23 +154,35 @@ class Backathon:
     def close(self):
         self.db.close()
 
-    async def scan_async(
+    async def launch_scan(
         self,
         skip_existing: bool = False,
         rescan_dirs: bool = False,
     ) -> None:
         """Launches a scan in a separate thread. Returns when the scan is finished"""
-        if self.jobs.any_is_running():
-            raise RuntimeError("Another job is running")
+        self.job_supervisor.launch_job(
+            JobTypes.SCAN,
+            self._scan_task,
+            skip_existing=skip_existing,
+            rescan_dirs=rescan_dirs,
+        )
 
+    async def _scan_task(
+        self,
+        job: Job,
+        /,
+        skip_existing: bool = False,
+        rescan_dirs: bool = False,
+    ):
         loop = asyncio.get_running_loop()
 
-        def report_progress(progress):
-            loop.call_soon_threadsafe(self.jobs.scan.progress_callback, progress)
+        def report_progress(progress_info: backathon.scan.ScanProgress) -> None:
+            loop.call_soon_threadsafe(
+                job.update_progress, progress_info.model_dump(mode="json")
+            )
 
-        def scan_thread():
+        def scan_thread() -> None:
             db_clone = self.db.clone()
-
             try:
                 backathon.scan.scan(
                     db_clone,
@@ -186,9 +193,7 @@ class Backathon:
             finally:
                 db_clone.close()
 
-        task = asyncio.ensure_future(asyncio.to_thread(scan_thread))
-        self.jobs.scan.set_task(task)
-        await task
+        await asyncio.ensure_future(asyncio.to_thread(scan_thread))
 
     def add_root(self, root_path: pathlib.Path) -> FSEntry:
         """Adds a new root path to the backup set
@@ -239,7 +244,7 @@ class Backathon:
         storage: StorageBase = self.get_storage()
         return make_snapshot_putter(db, encrypter, storage)
 
-    def make_obj_getter(self, password: str | None) -> "ObjGetter":
+    def make_obj_getter(self, password: str | None) -> ObjGetter:
         encrypter = self.get_encrypter()
         if password is not None:
             encrypter.unlock(password)

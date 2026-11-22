@@ -3,8 +3,8 @@ import os
 import sqlite3
 import stat
 import time
-from typing import Callable
-from typing import Collection
+from collections.abc import Callable
+from collections.abc import Collection
 
 import pydantic
 from rich import filesize
@@ -23,7 +23,7 @@ class ScanProgress(pydantic.BaseModel):
 
 def scan(
     db: Database,
-    progress_callback: None | Callable[[ScanProgress], None] = None,
+    progress_callback: Callable[[ScanProgress], None] | None = None,
     skip_existing: bool = False,
     rescan_dirs: bool = False,
 ):
@@ -38,7 +38,7 @@ def scan(
     being very quick since the database IO is relatively low; entries can be
     fetched in batch.
 
-    :param progress: A callback function that provides status updates on the
+    :param progress_callback: A callback function that provides status updates on the
         scan.
     :param skip_existing: Only scan new entries. This is used after adding a
         new root to just scan newly added files and directories.
@@ -190,7 +190,7 @@ def scan_entry(
     with db.savepoint():
         try:
             stat_result = os.lstat(entry.path)
-        except (FileNotFoundError, NotADirectoryError):
+        except FileNotFoundError, NotADirectoryError:
             # NotADirectoryError can happen when scanning a file but one of its parent
             # directories is no longer a directory.
             logger.log(5, "\t...not found, deleting")
@@ -286,7 +286,6 @@ def scan_entry(
             logger.log(
                 5,
                 " ".join(
-                    "{:12,d}".format(times[i + 1] - times[i])
-                    for i in range(len(times) - 1)
+                    f"{times[i + 1] - times[i]:12,d}" for i in range(len(times) - 1)
                 ),
             )

@@ -7,7 +7,8 @@ import json
 import logging
 import traceback
 from typing import TYPE_CHECKING
-from typing import Any
+from typing import Concatenate
+from typing import cast
 
 from pydantic import BaseModel
 from pydantic import JsonValue
@@ -118,11 +119,6 @@ class JobNotRunning(Exception):
     pass
 
 
-JOB_COROUTINES: dict[JobTypes, Callable[..., Awaitable]] = {
-    # TODO
-}
-
-
 class Job:
     """This class's purpose is to serve as a handle for code executing a job to
     maniuplate the status and progress of the job
@@ -133,8 +129,8 @@ class Job:
 
     """
 
-    def __init__(self, supervisor: JobSupervisor, task: asyncio.Task, info: JobInfo):
-        self.task: asyncio.Task | None = task
+    def __init__(self, supervisor: JobSupervisor, info: JobInfo):
+        self.task: asyncio.Task | None = None
         self._info = info
         self._supervisor = supervisor
 
@@ -156,23 +152,33 @@ class JobSupervisor:
     def get_current_job(self) -> Job | None:
         return self._current_job
 
-    def launch_job(self, job_type: JobTypes, kwargs: dict[str, Any]) -> Job:
+    def launch_job[**P, R](
+        self,
+        job_type: JobTypes,
+        coro: Callable[Concatenate[Job, P], Awaitable[R]],
+        /,
+        *args: P.args,
+        **kwargs: P.kwargs,
+    ) -> Job:
+        """Runs the given coroutine as a job"""
+        if args:
+            raise AssertionError("Pass only keyword arguments for the coroutine")
         if self._current_job is not None:
             raise JobAlreadyRunning()
-        coro = JOB_COROUTINES[job_type]
         info = JobInfo.insert(
             self._db,
             self.job_updates,
             job_type=job_type,
             start_time=datetime.datetime.now(tz=datetime.UTC),
-            kwargs=kwargs,
+            kwargs=cast(dict[str, JsonValue], kwargs),
             status=Status.RUNNING,
         )
         self._current_job = Job(
             self,
-            asyncio.ensure_future(coro(**kwargs)),
             info,
         )
+        task = asyncio.ensure_future(coro(self._current_job, *args, **kwargs))
+        self._current_job.task = task
 
         def on_done(task: asyncio.Task) -> None:
             if self._current_job is None:
