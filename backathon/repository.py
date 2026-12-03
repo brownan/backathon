@@ -154,47 +154,6 @@ class Backathon:
     def close(self):
         self.db.close()
 
-    async def launch_scan(
-        self,
-        skip_existing: bool = False,
-        rescan_dirs: bool = False,
-    ) -> None:
-        """Launches a scan in a separate thread. Returns when the scan is finished"""
-        self.job_supervisor.launch_job(
-            JobTypes.SCAN,
-            self._scan_task,
-            skip_existing=skip_existing,
-            rescan_dirs=rescan_dirs,
-        )
-
-    async def _scan_task(
-        self,
-        job: Job,
-        /,
-        skip_existing: bool = False,
-        rescan_dirs: bool = False,
-    ):
-        loop = asyncio.get_running_loop()
-
-        def report_progress(progress_info: backathon.scan.ScanProgress) -> None:
-            loop.call_soon_threadsafe(
-                job.update_progress, progress_info.model_dump(mode="json")
-            )
-
-        def scan_thread() -> None:
-            db_clone = self.db.clone()
-            try:
-                backathon.scan.scan(
-                    db_clone,
-                    progress_callback=report_progress,
-                    skip_existing=skip_existing,
-                    rescan_dirs=rescan_dirs,
-                )
-            finally:
-                db_clone.close()
-
-        await asyncio.ensure_future(asyncio.to_thread(scan_thread))
-
     def add_root(self, root_path: pathlib.Path) -> FSEntry:
         """Adds a new root path to the backup set
 
@@ -229,6 +188,74 @@ class Backathon:
             self.db.query(models.FSEntry, "SELECT * FROM fsentry WHERE parent IS NULL")
         )
 
+    def launch_scan(
+        self,
+        skip_existing: bool = False,
+        rescan_dirs: bool = False,
+    ) -> Job:
+        """Launches a scan in a separate thread"""
+        return self.job_supervisor.launch_job(
+            JobTypes.SCAN,
+            self._scan_task,
+            skip_existing=skip_existing,
+            rescan_dirs=rescan_dirs,
+        )
+
+    async def _scan_task(
+        self,
+        job: Job,
+        /,
+        skip_existing: bool = False,
+        rescan_dirs: bool = False,
+    ):
+        loop = asyncio.get_running_loop()
+
+        def report_progress(progress_info: backathon.scan.ScanProgress) -> None:
+            loop.call_soon_threadsafe(
+                job.update_progress, progress_info.model_dump(mode="json")
+            )
+
+        def scan_thread() -> None:
+            db_clone = self.db.clone()
+            try:
+                backathon.scan.scan(
+                    db_clone,
+                    progress_callback=report_progress,
+                    skip_existing=skip_existing,
+                    rescan_dirs=rescan_dirs,
+                )
+            finally:
+                db_clone.close()
+
+        await asyncio.ensure_future(asyncio.to_thread(scan_thread))
+
+    async def launch_backup(self):
+        """Launches a backup task"""
+        return self.job_supervisor.launch_job(
+            JobTypes.BACKUP,
+            self._backup_task,
+        )
+
+    async def _backup_task(
+        self,
+        job: Job,
+    ) -> None:
+
+        def report_progress(progress_info: backathon.backup.BackupProgress):
+            job.update_progress(progress_info.model_dump(mode="json"))
+
+        db_clone = self.db.clone()
+        logger.debug(
+            "Cloned database. Original: %s, new: %s", id(self.db.conn), id(db_clone.conn)
+        )
+        backup = backathon.backup.Backup(
+            db_clone,
+            self._make_obj_putter(db_clone),
+            self._make_snapshot_putter(db_clone),
+            progress=report_progress,
+        )
+        await backup.backup()
+
     def _make_obj_putter(
         self, db: Database
     ) -> Callable[[ObjectRequest], Awaitable[models.Object]]:
@@ -250,28 +277,6 @@ class Backathon:
             encrypter.unlock(password)
 
         return make_obj_getter(encrypter, self.get_storage())
-
-    async def backup_async(
-        self,
-    ) -> None:
-        """Launches a backup task"""
-        if self.jobs.any_is_running():
-            raise RuntimeError("Another job is running")
-
-        db_clone = self.db.clone()
-        logger.debug(
-            "Cloned database. Original: %s, new: %s", id(self.db.conn), id(db_clone.conn)
-        )
-        backup = backathon.backup.Backup(
-            db_clone,
-            self._make_obj_putter(db_clone),
-            self._make_snapshot_putter(db_clone),
-            progress=self.jobs.backup.progress_callback,
-        )
-        task = asyncio.create_task(backup.backup())
-        self.jobs.backup.set_task(task)
-
-        await task
 
     def get_encrypter(self) -> EncrypterBase:
         encrypter_cls = self.db.config.encrypter

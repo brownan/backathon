@@ -1,20 +1,34 @@
 from __future__ import annotations
 
+import json
 import logging
+from functools import lru_cache
 from typing import TYPE_CHECKING
 from typing import Annotated
-from typing import Collection
 
 import pydantic
 
+from backathon.asyncutils import StateTracker
+
+if TYPE_CHECKING:
+    from backathon.db import Database
 from backathon.retention import RetentionSettings
 from backathon.schedule import ScheduleSettings
 from backathon.types import PathType
 
-if TYPE_CHECKING:
-    pass
-
 logger = logging.getLogger("backathon.settings")
+
+MakeSqliteAdaptable = object()
+
+
+@lru_cache
+def fields_to_adapt(cls: type[pydantic.BaseModel]) -> frozenset[str]:
+    ret = frozenset(
+        name
+        for name, field in cls.model_fields.items()
+        if MakeSqliteAdaptable in field.metadata
+    )
+    return ret
 
 
 class Settings(pydantic.BaseModel):
@@ -39,6 +53,7 @@ class Settings(pydantic.BaseModel):
 
     encrypter_config: Annotated[
         pydantic.JsonValue,
+        MakeSqliteAdaptable,
         pydantic.Field(
             title="Encrypter Config", description="Encrypter configuration, in JSON"
         ),
@@ -53,6 +68,7 @@ class Settings(pydantic.BaseModel):
     ]
     storage_config: Annotated[
         pydantic.JsonValue,
+        MakeSqliteAdaptable,
         pydantic.Field(
             title="Storage Config", description="Storage configuration, in JSON"
         ),
@@ -66,11 +82,15 @@ class Settings(pydantic.BaseModel):
         ),
     ] = True
 
-    excludes: set[PathType] = pydantic.Field(
-        default_factory=set,
-        title="Excludes",
-        description="Local directories to exclude from backup",
-    )
+    excludes: Annotated[
+        set[PathType],
+        MakeSqliteAdaptable,
+        pydantic.Field(
+            default_factory=set,
+            title="Excludes",
+            description="Local directories to exclude from backup",
+        ),
+    ]
 
     inline_threshold: Annotated[
         int,
@@ -80,9 +100,7 @@ class Settings(pydantic.BaseModel):
             " objects instead of uploading as separate BLOBS",
             ge=0,
         ),
-    ] = (
-        2**20
-    )
+    ] = 2**20
 
     chunk_threshold: Annotated[
         int,
@@ -92,9 +110,7 @@ class Settings(pydantic.BaseModel):
             " object. Files above this size will be split into multiple BLOBS",
             ge=0,
         ),
-    ] = (
-        30 * 2**20
-    )
+    ] = 30 * 2**20
 
     chunk_size: Annotated[
         int,
@@ -104,9 +120,7 @@ class Settings(pydantic.BaseModel):
             "parameter",
             ge=2**16,
         ),
-    ] = (
-        2**16
-    )
+    ] = 2**16
 
     max_backup_workers: Annotated[
         int | None,
@@ -120,6 +134,7 @@ class Settings(pydantic.BaseModel):
 
     schedule_settings: Annotated[
         ScheduleSettings,
+        MakeSqliteAdaptable,
         pydantic.Field(
             title="Schedule Settings", default_factory=lambda: ScheduleSettings()
         ),
@@ -127,30 +142,38 @@ class Settings(pydantic.BaseModel):
 
     retention_settings: Annotated[
         RetentionSettings,
+        MakeSqliteAdaptable,
         pydantic.Field(
             title="Retention Settings",
             default_factory=lambda: RetentionSettings(enabled=False, buckets=[]),
         ),
     ]
 
-    def __setattr__(self, key, value):
-        logger.debug("Settings setattr on %s", key)
-        if key in super().model_fields:
-            logger.debug("...Adding to changed attr set")
-            changed_attrs = getattr(self, "_changed_attrs", None)
-            if changed_attrs is None:
-                changed_attrs = self._changed_attrs = set()
-            changed_attrs.add(key)
-        return super().__setattr__(key, value)
+    _settings_update: StateTracker = pydantic.PrivateAttr()
 
-    @property
-    def changed_attrs(self) -> Collection[str]:
-        return getattr(self, "_changed_attrs", set())
+    def model_post_init(self, context: Any):
+        self._settings_updates = StateTracker(self)
 
-    def clear_changed_attrs(self):
-        s = getattr(self, "_changed_attrs", None)
-        if s:
-            s.clear()
+    def save(self, db: Database):
+        with db.atomic(), db.cursor() as cursor:
+            for key, value in self.model_dump(mode="json").items():
+                if key in fields_to_adapt(type(self)) and value is not None:
+                    value = json.dumps(value)
+
+                cursor.execute("INSERT INTO settings VALUES (?,?)", (key, value))
+        self._settings_updates.update_state(self)
+
+    @classmethod
+    def load(cls, db: Database):
+        with db.cursor() as cursor:
+            cursor.execute("SELECT key, value FROM settings")
+            all_data = dict(cursor)
+        for key in all_data:
+            if key in fields_to_adapt(cls):
+                cur_value = all_data[key]
+                if isinstance(cur_value, str):
+                    all_data[key] = json.loads(cur_value)
+        return cls.model_validate(all_data)
 
 
 class MarkerData(pydantic.BaseModel):

@@ -14,6 +14,7 @@ from pydantic import BaseModel
 from pydantic import JsonValue
 
 from backathon.asyncutils import Bus
+from backathon.exceptions import ObjectDoesNotExist
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable
@@ -100,7 +101,7 @@ class JobInfo(BaseModel):
                     self.status,
                     self.error_msg,
                     self.traceback,
-                    json.dumps(self.progress),
+                    json.dumps(self.progress) if self.progress is not None else None,
                     self.id,
                 ),
             )
@@ -108,7 +109,24 @@ class JobInfo(BaseModel):
 
     @classmethod
     def get(cls, db: Database, job_id: int) -> JobInfo:
-        return db.get(cls, "SELECT * FROM job WHERE id=%s", (job_id,))
+        with db.cursor(retdict=True) as cursor:
+            cursor.execute("SELECT * FROM jobs WHERE id=?", (job_id,))
+            data = cursor.fetchone()
+            if data is None:
+                raise ObjectDoesNotExist()
+        return cls(
+            id=data["id"],
+            job_type=data["job_type"],
+            start_time=data["start_time"],
+            end_time=data["end_time"],
+            kwargs=json.loads(data["kwargs"]),
+            status=data["status"],
+            error_msg=data["error_msg"],
+            traceback=data["traceback"],
+            progress=json.loads(data["progress"])
+            if data["progress"] is not None
+            else None,
+        )
 
 
 class JobAlreadyRunning(Exception):

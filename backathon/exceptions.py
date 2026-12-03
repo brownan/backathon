@@ -10,12 +10,14 @@ class CorruptedRepository(Exception):
     some files. In either case, it may not be recoverable.
     """
 
-    pass
-
 
 class DependencyError(Exception):
     pass
 
 
 class FSEntryNotFound(FileNotFoundError):
+    pass
+
+
+class ObjectDoesNotExist(Exception):
     pass

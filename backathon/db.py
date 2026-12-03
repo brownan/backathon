@@ -6,14 +6,13 @@ import logging
 import os
 import pathlib
 import sqlite3
+from collections.abc import Generator
+from collections.abc import Iterator
 from contextlib import contextmanager
 from operator import itemgetter
 from os import PathLike
 from typing import Any
-from typing import Generator
-from typing import Iterator
 from typing import Literal
-from typing import Type
 from typing import TypeVar
 from typing import cast
 from typing import overload
@@ -22,9 +21,8 @@ from pydantic import BaseModel
 
 from backathon import models
 from backathon.exceptions import FSEntryNotFound
+from backathon.exceptions import ObjectDoesNotExist
 from backathon.settings import Settings
-from backathon.signals import ConfigChange
-from backathon.signals import SignalBus
 
 logger = logging.getLogger("backathon.db")
 sql_logger = logging.getLogger("backathon.db.sql")
@@ -38,6 +36,10 @@ M = TypeVar("M", bound=BaseModel)
 
 MIGRATIONS: list[list[str]] = [
     [
+        """CREATE TABLE settings (
+            key TEXT UNIQUE ON CONFLICT REPLACE,
+            value
+        )""",
         """CREATE TABLE objects (
             objid BLOB PRIMARY KEY,
             type TEXT NOT NULL,
@@ -76,14 +78,12 @@ MIGRATIONS: list[list[str]] = [
         """CREATE TABLE garbage (
             objid BLOB PRIMARY KEY ON CONFLICT IGNORE
         )""",
-    ],
-    [
         """CREATE TABLE jobs (
             id INTEGER PRIMARY KEY,
             job_type TEXT NOT NULL,
             start_time TEXT NOT NULL,
             end_time TEXT,
-            kwargs TEXT,
+            kwargs TEXT NOT NULL,
             status TEXT NOT NULL,
             error_msg TEXT,
             traceback TEXT,
@@ -129,7 +129,7 @@ class CursorWrapper:
         return getattr(self.cursor, item)
 
 
-class ObjectDoesNotExist(Exception):
+class SettingsUpdate(BaseModel):
     pass
 
 
@@ -139,31 +139,25 @@ class Database:
         self,
         path: str | PathLike[str],
         *,
-        signal_bus: SignalBus | None = None,
         create: Literal[False] = False,
-    ):
-        ...
+    ): ...
 
     @overload
     def __init__(
         self,
         path: str | PathLike[str],
         *,
-        signal_bus: SignalBus | None = None,
         create: Literal[True],
         initial_settings: Settings,
-    ):
-        ...
+    ): ...
 
     def __init__(
         self,
         path: str | PathLike[str],
         *,
-        signal_bus: SignalBus | None = None,
         create: bool = False,
         initial_settings: Settings | None = None,
     ):
-        self.signal_bus = signal_bus
         self._savepoint_num: int = 1
 
         self.path = pathlib.Path(path)
@@ -177,34 +171,21 @@ class Database:
             if create:
                 assert initial_settings
                 self.config = initial_settings
-                self._config_set("settings", initial_settings.model_dump_json())
+                self.config.save(self)
             else:
-                existing_config = self._config_get("settings")
-                if existing_config is None:
-                    raise ValueError("No settings found")
-                self.config = Settings.model_validate_json(existing_config)
+                assert initial_settings is None
+                self.config = Settings.load(self)
         except Exception:
             if create:
                 self.path.unlink()
             raise
-
-    def save_config(self):
-        serialized = self.config.model_dump_json()
-        self._config_set("settings", serialized)
-        if self.signal_bus is not None:
-            for attr in self.config.changed_attrs:
-                self.signal_bus.send(ConfigChange(key=attr))
-        self.config.clear_changed_attrs()
 
     def clone(self) -> Database:
         """Returns a new database instance with a separate, isolated
         connection
 
         """
-        # Since this is typically used to open a new connection in a separate
-        # thread, create this with no signal bus, since the signal bus
-        # isn't thread safe.
-        return Database(self.path, signal_bus=None, create=False)
+        return Database(self.path, create=False)
 
     def _open_db(self) -> sqlite3.Connection:
         logger.debug("Opening database %s", self.path)
@@ -227,13 +208,13 @@ class Database:
 
     def _setup_db(self):
         cursor = self.conn.cursor()
-        cursor.execute(
-            """
-            CREATE TABLE IF NOT EXISTS config (key TEXT UNIQUE ON CONFLICT REPLACE, value)
-            """
-        )
-
-        current_migration_level: int | None = self._config_get("migration")
+        cursor.execute("SELECT * FROM pragma_table_list(?)", ("settings",))
+        current_migration_level: int | None
+        if cursor.fetchone() is None:
+            current_migration_level = None
+        else:
+            cursor.execute("SELECT value FROM settings WHERE key=?", ("migration",))
+            current_migration_level = cursor.fetchone()[0]
 
         migration_iter = enumerate(MIGRATIONS)
         if current_migration_level is None:
@@ -249,7 +230,9 @@ class Database:
                 for statement in migration:
                     logger.debug("Executing %s", statement.strip())
                     cursor.execute(statement)
-                self._config_set("migration", migration_num)
+                cursor.execute(
+                    "INSERT INTO settings VALUES (?,?)", ("migration", migration_num)
+                )
 
         cursor.close()
 
@@ -269,8 +252,8 @@ class Database:
             c.close()
 
     def query(
-        self, model_cls: Type[M], query: str, args: tuple[Any, ...] = ()
-    ) -> Generator[M, None, None]:
+        self, model_cls: type[M], query: str, args: tuple[Any, ...] = ()
+    ) -> Generator[M]:
         """Queries the database and returns instances of the given model
 
         Queries must make sure to return rows from the table corresponding to
@@ -287,25 +270,11 @@ class Database:
             cursor.execute(query, args)
             yield from map(model_cls.model_validate, batch_fetch_from_cursor(cursor))
 
-    def get(self, model_cls: Type[M], query: str, args: tuple[Any, ...] = ()) -> M:
+    def get(self, model_cls: type[M], query: str, args: tuple[Any, ...] = ()) -> M:
         try:
             return next(self.query(model_cls, query, args))
         except StopIteration:
             raise ObjectDoesNotExist()
-
-    def _config_get(self, key: str, default: Any = None) -> Any:
-        cursor = self.conn.cursor()
-        cursor.execute("SELECT value FROM config WHERE key = ?", (key,))
-        result = cursor.fetchone()
-        cursor.close()
-        if result is None:
-            return default
-        return result[0]
-
-    def _config_set(self, key: str, value: Any):
-        cursor = self.conn.cursor()
-        cursor.execute("INSERT INTO config (key, value) VALUES (?, ?)", (key, value))
-        cursor.close()
 
     @contextmanager
     def atomic(self, *, immediate: bool = False):

@@ -2,16 +2,16 @@ import asyncio
 import logging
 import os
 from asyncio import Task
+from collections.abc import AsyncGenerator
+from collections.abc import AsyncIterator
+from collections.abc import Awaitable
 from collections.abc import Callable
 from collections.abc import Coroutine
+from collections.abc import Iterable
 from contextvars import Context
 from functools import wraps
 from typing import Any
-from typing import AsyncGenerator
-from typing import AsyncIterator
-from typing import Awaitable
 from typing import Generic
-from typing import Iterable
 from typing import ParamSpec
 from typing import TypeVar
 
@@ -22,7 +22,7 @@ _T = TypeVar("_T")
 
 async def bounded_as_completed(
     coros: Iterable[Coroutine[Any, Any, _T]], max_tasks: int | None = None
-) -> AsyncGenerator[Task[_T], None]:
+) -> AsyncGenerator[Task[_T]]:
     """Submits the given iterable of coroutines as tasks, yielding the task objects
     as they are submitted
 
@@ -220,3 +220,30 @@ class Bus(Generic[_T]):
         async for item in self.listen():
             return item
         raise AssertionError()
+
+
+class StateTracker(Generic[_T]):
+    """Tracks some state. Same as Bus but explicitly stores an object and gets
+    automatically pushed to each listener immediately upon beginning to listen
+
+    """
+
+    def __init__(self, initial_state: _T):
+        self.listeners: list[asyncio.Queue[_T]] = []
+        self._current_state = initial_state
+
+    def update_state(self, new_state: _T):
+        self._current_state = new_state
+        for listener in self.listeners:
+            listener.put_nowait(new_state)
+
+    async def watch(self) -> AsyncIterator[_T]:
+        q: asyncio.Queue[_T] = asyncio.Queue()
+        self.listeners.append(q)
+        try:
+            yield self._current_state
+            while True:
+                value = await q.get()
+                yield value
+        finally:
+            self.listeners.remove(q)

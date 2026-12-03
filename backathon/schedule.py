@@ -7,8 +7,8 @@ from typing import TYPE_CHECKING
 import dateutil.relativedelta
 import pydantic
 
-from backathon.job import JobEnd
-from backathon.signals import ConfigChange
+# from backathon.job import JobEnd
+# from backathon.signals import ConfigChange
 
 if TYPE_CHECKING:
     from backathon import Backathon
@@ -55,7 +55,7 @@ def calculate_next_run_time(
     return next_run_time
 
 
-async def scheduler(repo: "Backathon"):
+async def scheduler(repo: Backathon):
     """Main scheduler task
 
     Responsibilities:
@@ -77,9 +77,9 @@ async def scheduler(repo: "Backathon"):
             await asyncio.wait(
                 [
                     schedule_process_task,
-                    tg.create_task(
-                        repo.signals.wait(ConfigChange(key="schedule_settings"))
-                    ),
+                    # tg.create_task(
+                    #    repo.signals.wait(ConfigChange(key="schedule_settings"))
+                    # ),
                 ],
                 return_when=asyncio.FIRST_COMPLETED,
             )
@@ -95,11 +95,11 @@ async def scheduler(repo: "Backathon"):
                 pass
 
 
-async def _schedule_process(repo: "Backathon"):
+async def _schedule_process(repo: Backathon):
     schedule = repo.db.config.schedule_settings
     if schedule.nextRunTime is not None and schedule.enable:
         logger.debug("Scheduled next run time is %s", schedule.nextRunTime)
-        now = datetime.datetime.now(tz=datetime.timezone.utc)
+        now = datetime.datetime.now(tz=datetime.UTC)
         time_remaining = (schedule.nextRunTime - now).total_seconds()
         if time_remaining > 0:
             logger.debug(
@@ -110,7 +110,7 @@ async def _schedule_process(repo: "Backathon"):
             await asyncio.sleep(time_remaining)
         await _do_backup(repo)
 
-        now = datetime.datetime.now(tz=datetime.timezone.utc)
+        now = datetime.datetime.now(tz=datetime.UTC)
         while schedule.nextRunTime < now:
             schedule.nextRunTime = calculate_next_run_time(
                 schedule.mode, schedule.nextRunTime
@@ -127,7 +127,7 @@ async def _schedule_process(repo: "Backathon"):
         await asyncio.sleep(9999)
 
 
-async def _do_backup(repo: "Backathon"):
+async def _do_backup(repo: Backathon):
     logger.debug("Schedule _do_backup() entered")
     if repo.jobs.backup.is_running():
         logger.debug("Backup is already running. Skipping")
@@ -136,7 +136,7 @@ async def _do_backup(repo: "Backathon"):
     if repo.jobs.any_is_running():
         # Wait for job to finish
         logger.debug("Waiting for existing job to finish")
-        await repo.signals.wait(JobEnd)
+        # await repo.signals.wait(JobEnd)
 
     logger.info("Launching scan")
     await repo.scan_async()
