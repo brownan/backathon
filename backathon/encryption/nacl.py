@@ -1,8 +1,10 @@
 import hashlib
 import logging
+from collections.abc import Buffer
 from typing import IO
 from typing import Annotated
 from typing import Any
+from typing import Self
 from typing import cast
 
 import nacl.exceptions
@@ -12,16 +14,14 @@ import nacl.secret
 import nacl.utils
 from pydantic import BaseModel
 from pydantic import EncodedBytes
-from typing_extensions import Buffer
-from typing_extensions import Self
 
 from backathon.encryption import KeyNotDecrypted
 from backathon.encryption.base import EncrypterBase
 from backathon.encryption.base import Payload
 from backathon.exceptions import CorruptedRepository
 from backathon.models import BytesHexEncoder
-from backathon.models import ObjIDType
 from backathon.proftools import perf_block
+from backathon.types import ObjIDType
 
 logger = logging.getLogger("backathon.nacl")
 
@@ -149,7 +149,7 @@ class NaclEncrypter(EncrypterBase[NaclConfig]):
         )
 
     @classmethod
-    def new(cls, password: str) -> "NaclEncrypter":
+    def new(cls, password: str) -> NaclEncrypter:
         salt = nacl.utils.random(nacl.pwhash.argon2id.SALTBYTES)
         ops = cls.DEFAULT_OPSLIMIT
         mem = cls.DEFAULT_MEMLIMIT

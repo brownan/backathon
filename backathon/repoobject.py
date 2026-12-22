@@ -1,4 +1,5 @@
-"""Utility functions for working with repository objects"""
+"""Utilities for encoding and decoding raw repository objects"""
+
 from __future__ import annotations
 
 import hmac
@@ -7,28 +8,27 @@ import os
 import pathlib
 import shutil
 import zlib
+from collections.abc import Buffer
+from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import IO
 from typing import TYPE_CHECKING
 from typing import Self
-from typing import Sequence
 
 import lz4.frame
-from typing_extensions import Buffer
 
 from backathon.backup import ObjectRequest
+from backathon.dbmodels import Object
 from backathon.encryption.base import EncrypterBase
 from backathon.exceptions import CorruptedRepository
-from backathon.models import Object
-from backathon.models import ObjectHeader
-from backathon.models import ObjIDType
+from backathon.objectheader import ObjectHeader
 from backathon.proftools import perf_block
 from backathon.storage.base import StorageBase
+from backathon.types import ObjIDType
 
 if TYPE_CHECKING:
     from backathon.repository import Compressor
 
-# Same value as shutil.COPY_BUFSIZE but that attribute isn't public
 COPY_BUFSIZE = 1024 * 1024
 
 

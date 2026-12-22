@@ -11,18 +11,19 @@ This approach was chosen for two main reasons:
 
 
 """
+
 import json
 import logging
 import math
 import random
 import threading
-from typing import Iterator
+from collections.abc import Iterator
 from typing import NamedTuple
 from typing import Self
 
 from rich import filesize
 
-from backathon import models
+from backathon import dbmodels
 from backathon import repoobject
 from backathon.db import Database
 from backathon.db import batch_fetch_from_cursor
@@ -137,7 +138,7 @@ class BloomFilter(NamedTuple):
 
     def iter_unreachable(
         self, db: Database, snapshot_ids: list[int] | None = None
-    ) -> Iterator[models.Object]:
+    ) -> Iterator[dbmodels.Object]:
         """Iterates over unreachable objects"""
         hashes = self.hashes
 
@@ -163,7 +164,7 @@ class BloomFilter(NamedTuple):
 
         # Now we can iterate over all objects. If an object does not appear
         # in the bloom filter, we can guarantee it's not reachable.
-        for obj in db.query(models.Object, query, args):
+        for obj in db.query(dbmodels.Object, query, args):
             objid = int.from_bytes(obj.objid, "little")
 
             if not all(hash_match(h, objid) for h in hashes):

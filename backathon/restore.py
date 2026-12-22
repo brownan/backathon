@@ -6,17 +6,16 @@ import os.path
 import pathlib
 import sys
 import tarfile
+from collections.abc import AsyncIterable
+from collections.abc import Buffer
 from typing import IO
 from typing import TYPE_CHECKING
-from typing import AsyncIterable
 
-from typing_extensions import Buffer
-
-from backathon.models import ObjectHeader
-from backathon.models import ObjectStats
-from backathon.models import ObjectType
-from backathon.models import ObjIDType
+from backathon.objectheader import ObjectHeader
+from backathon.objectheader import ObjectStats
 from backathon.repoobject import RawPayload
+from backathon.types import ObjectType
+from backathon.types import ObjIDType
 
 if TYPE_CHECKING:
     from backathon.repository import ObjGetter

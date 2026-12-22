@@ -2,19 +2,18 @@ from __future__ import annotations
 
 from abc import ABC
 from abc import abstractmethod
+from collections.abc import Buffer
+from collections.abc import Callable
 from typing import IO
 from typing import Any
-from typing import Callable
 from typing import Generic
 from typing import NamedTuple
-from typing import Type
+from typing import Self
 from typing import TypeVar
 
 from pydantic import BaseModel
-from typing_extensions import Buffer
-from typing_extensions import Self
 
-from backathon.models import ObjIDType
+from backathon.types import ObjIDType
 
 
 class Payload(NamedTuple):
@@ -36,8 +35,7 @@ class EncrypterBase(ABC, Generic[C]):
 
     @classmethod
     @abstractmethod
-    def get_config_class(cls) -> Type[C]:
-        ...
+    def get_config_class(cls) -> type[C]: ...
 
     @abstractmethod
     def get_recovery_state(self) -> dict[str, Any] | None:
@@ -46,21 +44,16 @@ class EncrypterBase(ABC, Generic[C]):
 
     @classmethod
     @abstractmethod
-    def from_recovery_state(cls, rstate: dict[str, Any], password: str) -> Self:
-        ...
+    def from_recovery_state(cls, rstate: dict[str, Any], password: str) -> Self: ...
 
     @abstractmethod
-    def unlock(self, password: str):
-        ...
+    def unlock(self, password: str): ...
 
     @abstractmethod
-    def encrypt(self, buf: Buffer) -> Payload:
-        ...
+    def encrypt(self, buf: Buffer) -> Payload: ...
 
     @abstractmethod
-    def decrypt(self, buf: IO[bytes]) -> Buffer:
-        ...
+    def decrypt(self, buf: IO[bytes]) -> Buffer: ...
 
     @abstractmethod
-    def make_objid(self, buf: Buffer) -> ObjIDType:
-        ...
+    def make_objid(self, buf: Buffer) -> ObjIDType: ...

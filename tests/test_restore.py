@@ -9,6 +9,7 @@ import unittest.mock
 import warnings
 
 import backathon.encryption.nacl
+from backathon import dbmodels
 from backathon import models
 from backathon import repoobject
 from backathon.encryption.base import EncrypterBase
@@ -73,10 +74,10 @@ class TestRestore(BackathonTest):
             fullpath.read_text(),
         )
 
-    def _get_snapshot(self) -> models.Snapshot:
+    def _get_snapshot(self) -> dbmodels.Snapshot:
         """Helper function to get a single snapshot from the database"""
         return next(
-            self.back.db.query(models.Snapshot, "SELECT * FROM snapshots LIMIT 1")
+            self.back.db.query(dbmodels.Snapshot, "SELECT * FROM snapshots LIMIT 1")
         )
 
     def test_simple_restore(self):
@@ -197,7 +198,7 @@ class TestRestore(BackathonTest):
 
         snapshots = list(
             self.back.db.query(
-                models.Snapshot, "SELECT * FROM snapshots ORDER BY timestamp"
+                dbmodels.Snapshot, "SELECT * FROM snapshots ORDER BY timestamp"
             )
         )
 
@@ -228,7 +229,7 @@ class TestRestore(BackathonTest):
         # Should just be one child
         children = list(
             self.back.db.query(
-                models.ObjectRelation,
+                dbmodels.ObjectRelation,
                 "SELECT * FROM object_relations WHERE parent=?",
                 (ss.root,),
             )
@@ -242,7 +243,7 @@ class TestRestore(BackathonTest):
         self.assertEqual("contents", filename.read_text())
 
     def test_restore_invalid_utf8_filename(self):
-        name = os.fsdecode(b"\xFF\xFFHello\xFF\xFF")
+        name = os.fsdecode(b"\xff\xffHello\xff\xff")
 
         self.assertRaises(UnicodeEncodeError, name.encode, "utf-8")
 
@@ -280,7 +281,7 @@ class TestRestore(BackathonTest):
         self.back.backup()
 
         blobs = list(
-            self.back.db.query(models.Object, "SELECT * FROM objects WHERE type='blob'")
+            self.back.db.query(dbmodels.Object, "SELECT * FROM objects WHERE type='blob'")
         )
         self.assertEqual(5, len(blobs))
 
@@ -353,7 +354,7 @@ class TestRestoreWithEncryption(TestRestore):
         self.back.backup()
 
         blobs = list(
-            self.back.db.query(models.Object, "SELECT * FROM objects WHERE type='blob'")
+            self.back.db.query(dbmodels.Object, "SELECT * FROM objects WHERE type='blob'")
         )
         self.assertEqual(1, len(blobs))
         blob = blobs[0]

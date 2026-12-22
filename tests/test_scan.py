@@ -1,6 +1,6 @@
 import stat
 
-from backathon import models
+from backathon import dbmodels
 from backathon.encryption.null import NullConfig
 from backathon.encryption.null import NullEncrypter
 from backathon.repository import Backathon
@@ -18,7 +18,7 @@ class TestScan(BackathonTest):
         self.create_file("dir2/file2", "another file contents")
         back = self.init_basic_repo()
         back.scan()
-        entries = list(back.db.query(models.FSEntry, "SELECT * FROM fsentry"))
+        entries = list(back.db.query(dbmodels.FSEntry, "SELECT * FROM fsentry"))
         self.assertEqual(5, len(entries))
         names = set(e.decoded_path.name for e in entries)
         self.assertSetEqual(
@@ -73,7 +73,7 @@ class TestScan(BackathonTest):
         assert entry.st_mode is not None
         children = list(
             back.db.query(
-                models.FSEntry, "SELECT * FROM fsentry WHERE parent=?", (entry.id,)
+                dbmodels.FSEntry, "SELECT * FROM fsentry WHERE parent=?", (entry.id,)
             )
         )
         self.assertEqual(0, len(children))
@@ -104,10 +104,10 @@ class TestScan(BackathonTest):
         back.add_root(file.parent)
         back.scan()
 
-        def get_roots() -> list[models.FSEntry]:
+        def get_roots() -> list[dbmodels.FSEntry]:
             return list(
                 back.db.query(
-                    models.FSEntry, "SELECT * FROM fsentry WHERE parent IS NULL"
+                    dbmodels.FSEntry, "SELECT * FROM fsentry WHERE parent IS NULL"
                 )
             )
 

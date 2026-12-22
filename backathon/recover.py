@@ -1,18 +1,18 @@
 import asyncio
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 from backathon.db import Database
+from backathon.dbmodels import Object
+from backathon.dbmodels import ObjectRelation
+from backathon.dbmodels import Snapshot
 from backathon.encryption.base import EncrypterBase
 from backathon.exceptions import CorruptedRepository
-from backathon.models import Object
-from backathon.models import ObjectRelation
-from backathon.models import ObjIDType
-from backathon.models import Snapshot
 from backathon.repoobject import RawPayload
 from backathon.repoobject import make_object_path
 from backathon.storage.base import StorageBase
+from backathon.types import ObjIDType
 
 logger = logging.getLogger("backathon.recover")
 

@@ -19,7 +19,7 @@ from typing import overload
 
 from pydantic import BaseModel
 
-from backathon import models
+from backathon import dbmodels
 from backathon.exceptions import FSEntryNotFound
 from backathon.exceptions import ObjectDoesNotExist
 from backathon.settings import Settings
@@ -327,14 +327,14 @@ class Database:
             with self.savepoint():
                 yield
 
-    def get_fsentry(self, path: str | bytes | os.PathLike) -> models.FSEntry:
+    def get_fsentry(self, path: str | bytes | os.PathLike) -> dbmodels.FSEntry:
         """Shortcut to get an fsentry by its path, or raise a FileNotFound exception"""
         path = os.fspath(path)
         if isinstance(path, str):
             path = os.fsencode(path)
         entry = next(
             self.query(
-                models.FSEntry,
+                dbmodels.FSEntry,
                 "SELECT * FROM fsentry WHERE path=? LIMIT 1",
                 (path,),
             ),

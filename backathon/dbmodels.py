@@ -1,85 +1,26 @@
+"""
+Pydantic models corresponding to database tables
+"""
+
 from __future__ import annotations
 
 import datetime
-import enum
 import os
-import os.path
 import pathlib
 import sqlite3
-import sys
 from collections.abc import Collection
+from collections.abc import Sequence
 from functools import cached_property
-from typing import IO
 from typing import Annotated
-from typing import Any
-from typing import NamedTuple
-from typing import NewType
-from typing import Sequence
-from typing import cast
 
-import msgpack
 from pydantic import BaseModel
-from pydantic import EncoderProtocol
 from pydantic import Field
-from pydantic import PlainSerializer
 from pydantic import WrapSerializer
-from pydantic import WrapValidator
-from pydantic_core.core_schema import ValidationInfo
-from pydantic_core.core_schema import ValidatorFunctionWrapHandler
-from typing_extensions import Self
 
 import backathon.db
-
-
-def bytes_validator(
-    v: Any, handler: ValidatorFunctionWrapHandler, info: ValidationInfo
-) -> bytes:
-    """If validating in json mode, assume it's hex encoded. Otherwise pass it thru"""
-    if info.mode == "json" and v is not None:
-        assert isinstance(v, str)
-        return handler(bytes.fromhex(v))
-    return handler(v)
-
-
-ObjIDType = Annotated[
-    NewType("ObjIDType", bytes),
-    WrapValidator(bytes_validator),
-    PlainSerializer(lambda v: v.hex(), return_type=str, when_used="json-unless-none"),
-]
-
-
-def decode_objid(s: str) -> ObjIDType:
-    return cast(ObjIDType, bytes.fromhex(s))
-
-
-class ObjectType(str, enum.Enum):
-    FILE = "file"
-    BLOB = "blob"
-    TREE = "tree"
-    SYMLINK = "symlink"
-
-
-class BytesHexEncoder(EncoderProtocol):
-    @classmethod
-    def decode(cls, data: bytes) -> bytes:
-        str_data = data.decode("ascii")
-        return bytes.fromhex(str_data)
-
-    @classmethod
-    def encode(cls, value: bytes) -> bytes:
-        return value.hex().lower().encode("ascii")
-
-
-def make_path_printable(path: bytes) -> str:
-    """Use the replacement error handler to turn any surrogate codepoints
-    into something that won't crash attempts to encode them
-
-    This function is lossy, and should only be used for user-display. Printable
-    paths and names can't be used to identify files or objects, because they
-    may not be unique.
-
-    """
-    return path.decode(sys.getfilesystemencoding(), errors="replace")
+from backathon.types import ObjectType
+from backathon.types import ObjIDType
+from backathon.types import make_path_printable
 
 
 class Object(BaseModel):
@@ -107,7 +48,7 @@ class Object(BaseModel):
     # values depending on the object type. Additionally, they may not be
     # filled in after a restore, as the objects have not yet been downloaded
     # and decoded.
-    type: None | ObjectType
+    type: ObjectType | None
     uploaded_size: int | None
     file_size: int | None
     last_modified_time: datetime.datetime | None
@@ -126,7 +67,7 @@ class Object(BaseModel):
     def objid_int(self):
         return int.from_bytes(self.objid, "little")
 
-    def __eq__(self, other: Any) -> bool:
+    def __eq__(self, other: object) -> bool:
         return (
             isinstance(other, Object)
             and self.objid == other.objid
@@ -205,10 +146,7 @@ class ObjectRelation(BaseModel):
     name: bytes | None
 
     def __repr__(self):
-        return "<ObjectRelation {} - {}>".format(
-            self.parent.hex()[:7],
-            self.child.hex()[:7],
-        )
+        return f"<ObjectRelation {self.parent.hex()[:7]} - {self.child.hex()[:7]}>"
 
 
 class FSEntry(BaseModel):
@@ -278,7 +216,7 @@ class FSEntry(BaseModel):
         )
 
     def __repr__(self):
-        return "<FSEntry {}>".format(self.printable_path)
+        return f"<FSEntry {self.printable_path}>"
 
     def __str__(self):
         return self.printable_path
@@ -320,127 +258,3 @@ class Snapshot(BaseModel):
     path: str
     root: ObjIDType
     timestamp: datetime.datetime
-
-
-class ObjectStats(BaseModel):
-    """Information in the object payload header related to entries on the filesystem
-
-    e.g. file, tree, and symlink all have these fields in common, but blobs don't
-
-    """
-
-    size: int
-    inode: int
-    uid: int
-    gid: int
-    mode: int
-    # in nanoseconds since the epoch
-    mtime: int
-    atime: int
-
-    @classmethod
-    def from_stat_result(cls, stat_result: os.stat_result):
-        return cls(
-            size=stat_result.st_size,
-            inode=stat_result.st_ino,
-            uid=stat_result.st_uid,
-            gid=stat_result.st_gid,
-            mode=stat_result.st_mode,
-            mtime=stat_result.st_mtime_ns,
-            atime=stat_result.st_atime_ns,
-        )
-
-    def __rich_repr__(self):
-        yield "size", self.size
-        yield "inode", self.inode
-        yield "uid", self.uid
-        yield "gid", self.gid
-        yield "mode", oct(self.mode)
-        yield "mtime", datetime.datetime.fromtimestamp(
-            self.mtime / 1000000000, tz=datetime.timezone.utc
-        ).astimezone().strftime("%c %Z")
-        yield "atime", datetime.datetime.fromtimestamp(
-            self.atime / 1000000000, tz=datetime.timezone.utc
-        ).astimezone().strftime("%c %Z")
-
-
-class BlobRef(NamedTuple):
-    pos: int
-    objid: ObjIDType
-
-    def __rich_repr__(self):
-        yield "pos", self.pos
-        yield "objid", self.objid.hex()
-
-    def __repr__(self):
-        return f"<BlobRef pos={self.pos} objid={self.objid.hex()}>"
-
-
-class EntryRef(NamedTuple):
-    name: bytes
-    objid: ObjIDType
-
-    def __rich_repr__(self):
-        yield "name", self.printable_name
-        yield "objid", self.objid.hex().lower()
-
-    def __repr__(self):
-        return f"<EntryRef {self.printable_name} {self.objid.hex()}>"
-
-    @property
-    def printable_name(self):
-        return self.name.decode("utf-8", errors="replace")
-
-
-class ObjectHeader(BaseModel):
-    """Information that gets serialized into the top of every object payload"""
-
-    type: ObjectType
-    length: int
-    stats: ObjectStats | None = None
-    blobs: list[BlobRef] | None = None
-    entries: list[EntryRef] | None = None
-
-    def __rich_repr__(self):
-        yield "type", self.type.name
-        yield "length", self.length
-        yield "stats", self.stats
-        if self.blobs:
-            yield "blobs", self.blobs
-        if self.entries:
-            yield "entries", self.entries
-
-    def model_dump_msgpack(self) -> bytes:
-        return cast(bytes, msgpack.packb(self.model_dump(exclude_defaults=True)))
-
-    @classmethod
-    def model_load_msgpack(cls, data: bytes) -> Self:
-        return cls.model_validate(msgpack.unpackb(data))
-
-    @classmethod
-    def from_stream(cls, buf: IO[bytes]) -> Self:
-        """Reads the header from the bytes stream and returns an ObjectHeader instance
-
-        Leaves the stream open for reading at the position directly after the header
-
-        """
-        unpacker = msgpack.Unpacker(buf)
-        header_data = unpacker.unpack()
-        buf.seek(unpacker.tell())
-        return cls.model_validate(header_data)
-
-    @property
-    def file_size(self) -> int | None:
-        """Convenience property to get the file size of file objects"""
-        return self.stats.size if self.stats is not None else None
-
-    @property
-    def last_modified_time(self) -> datetime.datetime | None:
-        """Convenience property to get the mtime of a file object"""
-        return (
-            datetime.datetime.fromtimestamp(
-                self.stats.mtime / 1_000_000_000, tz=datetime.timezone.utc
-            )
-            if self.stats is not None
-            else None
-        )

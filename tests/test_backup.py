@@ -14,14 +14,15 @@ from typing import IO
 from unittest import mock
 
 import lz4.frame
+from backathon.models import ObjectHeader
 
 import backathon
+from backathon import dbmodels
 from backathon import models
 from backathon import repoobject
-from backathon.models import ObjectHeader
-from backathon.models import ObjectType
-from backathon.models import ObjIDType
 from backathon.repository import Backathon
+from backathon.types import ObjectType
+from backathon.types import ObjIDType
 from tests.base import BackathonTest
 
 
@@ -90,7 +91,7 @@ class AssertObjHelperMixin(BackathonTest):
         """
         db_obj = next(
             self.back.db.query(
-                models.Object, "SELECT * FROM objects WHERE objid=?", (objid,)
+                dbmodels.Object, "SELECT * FROM objects WHERE objid=?", (objid,)
             )
         )
         self.assertEqual(db_obj.type, header.type)
@@ -190,9 +191,9 @@ class AssertObjHelperMixin(BackathonTest):
                 actual_file = bytearray(header.file_size)
                 for blobref in header.blobs:
                     blob_contents = self.get_blob_body(blobref.objid)
-                    actual_file[
-                        blobref.pos : blobref.pos + len(blob_contents)
-                    ] = blob_contents
+                    actual_file[blobref.pos : blobref.pos + len(blob_contents)] = (
+                        blob_contents
+                    )
 
                 self.assertEqual(expected_file_bytes, actual_file)
 
@@ -291,7 +292,7 @@ class AssertObjHelperMixin(BackathonTest):
 
         # Read in the snapshot files saved to the filesystem
         snapshot_files = [
-            models.Snapshot.model_validate_json(p.read_text())
+            dbmodels.Snapshot.model_validate_json(p.read_text())
             for p in (self.repodir / "snapshots").iterdir()
         ]
 
@@ -300,7 +301,9 @@ class AssertObjHelperMixin(BackathonTest):
             # Snapshot objects in the database.
             db_snaphots = list(
                 self.back.db.query(
-                    models.Snapshot, "SELECT * FROM snapshots WHERE timestamp=?", (date,)
+                    dbmodels.Snapshot,
+                    "SELECT * FROM snapshots WHERE timestamp=?",
+                    (date,),
                 )
             )
             self.assertEqual(
@@ -351,7 +354,7 @@ class TestBackup(AssertObjHelperMixin, BackathonTest):
 
         all_objs = list(
             self.back.db.query(
-                models.Object,
+                dbmodels.Object,
                 "SELECT * FROM objects",
             )
         )
@@ -376,7 +379,7 @@ class TestBackup(AssertObjHelperMixin, BackathonTest):
         asyncio.run(self.back.scan_async())
         self.assert_fsentry_count(self.back, 4)
         asyncio.run(self.back.backup_async())
-        entries = list(self.back.db.query(models.FSEntry, "SELECT * FROM fsentry"))
+        entries = list(self.back.db.query(dbmodels.FSEntry, "SELECT * FROM fsentry"))
         self.assertTrue(all(entry.objid is not None for entry in entries))
         self.assert_object_count(self.back, 4)
 
@@ -425,7 +428,7 @@ class TestBackup(AssertObjHelperMixin, BackathonTest):
                 )
             }
         )
-        objects = list(self.back.db.query(models.Object, "SELECT * FROM objects"))
+        objects = list(self.back.db.query(dbmodels.Object, "SELECT * FROM objects"))
         # Expect a tree, two file, and one blob objects
         self.assertEqual(4, len(objects))
         blobs = [o for o in objects if o.type == ObjectType.BLOB]
@@ -651,7 +654,7 @@ class TestBackup(AssertObjHelperMixin, BackathonTest):
         # decompressed data
         db_obj = next(
             self.back.db.query(
-                models.Object, "SELECT * FROM objects WHERE objid=?", (entry.objid,)
+                dbmodels.Object, "SELECT * FROM objects WHERE objid=?", (entry.objid,)
             )
         )
         self.assertEqual(len(contents), db_obj.uploaded_size)

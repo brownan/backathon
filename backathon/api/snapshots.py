@@ -15,8 +15,8 @@ import backathon.garbage
 from backathon import Database
 from backathon.api.params import RepoDependency
 from backathon.asyncutils import non_reentrant
-from backathon.models import ObjIDType
-from backathon.models import Snapshot
+from backathon.dbmodels import Snapshot
+from backathon.types import ObjIDType
 from backathon.types import PrintablePath
 
 logger = logging.getLogger("backathon.api.snapshots")
@@ -157,7 +157,7 @@ async def _compute_exclusive_info(db: Database, snapshot_id: int) -> SnapshotExt
 
         for obj in bloom.iter_unreachable(thread_local_db, snapshot_ids=[snapshot_id]):
             exclusive_objs += 1
-            exclusive_size += obj.uploaded_size if obj.uploaded_size else 0
+            exclusive_size += obj.uploaded_size or 0
             if cancel_event.is_set():
                 return
 

@@ -33,20 +33,21 @@ import backathon.schedule
 from backathon import Backathon
 from backathon import Database
 from backathon import asyncutils
+from backathon import types
 from backathon.api.params import DatabaseDependency
 from backathon.api.params import ObjIdParam
 from backathon.api.params import RepoDependency
 from backathon.api.types import Browse
 from backathon.api.types import FSEntryType
 from backathon.api.types import PathInfo
-from backathon.models import FSEntry
-from backathon.models import Object
-from backathon.models import ObjectType
+from backathon.dbmodels import FSEntry
+from backathon.dbmodels import Object
 from backathon.models import decode_objid
-from backathon.models import make_path_printable
 from backathon.restore import stream_dir
 from backathon.restore import stream_file
+from backathon.types import ObjectType
 from backathon.types import PathType
+from backathon.types import make_path_printable
 
 logger = logging.getLogger("backathon.api")
 
@@ -268,7 +269,7 @@ async def download_object(
             raise HTTPException(status_code=403, detail="Decryption key needed")
         except backathon.encryption.DecryptionError as e:
             raise HTTPException(status_code=500, detail=f"Decryption error: {e}")
-        if header.type != backathon.models.ObjectType.FILE:
+        if header.type != types.ObjectType.FILE:
             raise HTTPException(status_code=404, detail="Object exists but is not a file")
         if header.stats is None:
             raise HTTPException(

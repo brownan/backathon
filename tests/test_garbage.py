@@ -1,17 +1,17 @@
 import datetime
 import unittest.mock
-from typing import Iterable
-from typing import Iterator
+from collections.abc import Iterable
+from collections.abc import Iterator
 from typing import cast
 
 import backathon.garbage
-from backathon import models
+from backathon import dbmodels
 from backathon import repoobject
 from backathon.encryption.base import Payload
-from backathon.models import ObjIDType
+from backathon.types import ObjIDType
 from tests.base import BackathonTest
 
-UTC = datetime.timezone.utc
+UTC = datetime.UTC
 
 ExpectedObjects = dict[str, "ExpectedObjects"]
 
@@ -22,7 +22,7 @@ class TestGarbage(BackathonTest):
         self.back = self.init_basic_repo()
         self.db = self.back.db
 
-    def find_garbage(self) -> Iterator[models.Object]:
+    def find_garbage(self) -> Iterator[dbmodels.Object]:
         bloom = backathon.garbage.BloomFilter.build_filter(self.db)
         return bloom.iter_unreachable(self.db)
 
@@ -188,7 +188,7 @@ class TestGarbage(BackathonTest):
 
         # Create objects on the filesystem so collect_garbage() has something to delete
         storage = self.back.get_storage()
-        for obj in self.db.query(models.Object, "SELECT * FROM objects"):
+        for obj in self.db.query(dbmodels.Object, "SELECT * FROM objects"):
             path = repoobject.make_object_path(obj.objid)
             storage.put_object(path, Payload(b"", 0, b""))
 
@@ -297,7 +297,7 @@ class TestGarbage(BackathonTest):
         root_B_objs = {b"root_B"}.union(f"obj_B_{i}".encode() for i in range(n))
         original_objs = root_A_objs | root_B_objs
         all_objs = set(
-            obj.objid for obj in self.db.query(models.Object, "SELECT * FROM objects")
+            obj.objid for obj in self.db.query(dbmodels.Object, "SELECT * FROM objects")
         )
         with self.db.cursor() as cursor:
             cursor.execute("SELECT objid FROM garbage")

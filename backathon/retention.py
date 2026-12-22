@@ -7,7 +7,7 @@ import pydantic
 
 if TYPE_CHECKING:
     from backathon import Backathon
-from backathon.models import Snapshot
+from backathon.dbmodels import Snapshot
 
 
 class Bucket(pydantic.BaseModel):
@@ -48,7 +48,7 @@ serialize_datetime = functools.partial(
 )
 
 
-def run_retention(repo: "Backathon") -> list[Snapshot]:
+def run_retention(repo: Backathon) -> list[Snapshot]:
     settings = repo.db.config.retention_settings
 
     with repo.db.cursor() as cursor:
@@ -57,7 +57,7 @@ def run_retention(repo: "Backathon") -> list[Snapshot]:
 
     saved_snapshots: set[int] = set()
 
-    now = datetime.datetime.now(tz=datetime.timezone.utc)
+    now = datetime.datetime.now(tz=datetime.UTC)
 
     for bucket in settings.buckets:
         for path in all_paths:

@@ -1,11 +1,11 @@
 import pathlib
-from typing import Collection
-from typing import Container
+from collections.abc import Collection
+from collections.abc import Container
 
 import pydantic
 
-from backathon.models import FSEntry
-from backathon.models import ObjIDType
+from backathon.dbmodels import FSEntry
+from backathon.types import ObjIDType
 from backathon.types import PathType
 from backathon.types import PrintableBytes
 from backathon.types import PrintablePath

@@ -7,6 +7,9 @@ import signal
 import stat
 import threading
 import time
+from collections.abc import Awaitable
+from collections.abc import Callable
+from collections.abc import Coroutine
 from contextlib import ExitStack
 from contextlib import contextmanager
 from logging import getLogger
@@ -14,9 +17,6 @@ from operator import attrgetter
 from operator import itemgetter
 from typing import IO
 from typing import TYPE_CHECKING
-from typing import Awaitable
-from typing import Callable
-from typing import Coroutine
 from typing import NamedTuple
 from typing import cast
 
@@ -24,17 +24,17 @@ import pydantic
 import rich.filesize
 
 from backathon import chunker
-from backathon import models
+from backathon import dbmodels
 from backathon.asyncutils import BoundedTaskGroup
 from backathon.db import Database
 from backathon.exceptions import DependencyError
-from backathon.models import BlobRef
-from backathon.models import EntryRef
-from backathon.models import ObjectHeader
-from backathon.models import ObjectStats
-from backathon.models import ObjectType
-from backathon.models import ObjIDType
+from backathon.objectheader import BlobRef
+from backathon.objectheader import EntryRef
+from backathon.objectheader import ObjectHeader
+from backathon.objectheader import ObjectStats
 from backathon.proftools import perf_block
+from backathon.types import ObjectType
+from backathon.types import ObjIDType
 
 if TYPE_CHECKING:
     from backathon.repository import SnapshotPutter
@@ -72,7 +72,7 @@ class BackupProgress(pydantic.BaseModel):
 
 
 class _ProcessingResult(NamedTuple):
-    obj: models.Object
+    obj: dbmodels.Object
     stat_result: os.stat_result
 
 
@@ -110,9 +110,9 @@ class Backup:
     def __init__(
         self,
         db: Database,
-        put_object: Callable[[ObjectRequest], Awaitable[models.Object]],
-        put_snapshot: "SnapshotPutter",
-        progress: None | Callable[[BackupProgress], None] = None,
+        put_object: Callable[[ObjectRequest], Awaitable[dbmodels.Object]],
+        put_snapshot: SnapshotPutter,
+        progress: Callable[[BackupProgress], None] | None = None,
     ):
         self.db = db
         self.put_object = put_object
@@ -197,10 +197,10 @@ class Backup:
 
         # Add a snapshot object for each root
         logger.debug("Backup finished. Creating snapshot objects")
-        now = datetime.datetime.now(tz=datetime.timezone.utc)
+        now = datetime.datetime.now(tz=datetime.UTC)
         with self.db.atomic(immediate=True), self.db.cursor() as cursor:
             for entry in self.db.query(
-                models.FSEntry, "SELECT * FROM fsentry WHERE parent IS NULL"
+                dbmodels.FSEntry, "SELECT * FROM fsentry WHERE parent IS NULL"
             ):
                 if entry.objid is None:
                     raise RuntimeError(f"Root not backed up {entry}")
@@ -237,7 +237,7 @@ class Backup:
 
         with self.db.savepoint():
             entry_iterator = self.db.query(
-                models.FSEntry,
+                dbmodels.FSEntry,
                 """SELECT * FROM fsentry WHERE
                 objid IS NULL
                 AND NOT EXISTS (
@@ -267,7 +267,7 @@ class Backup:
                     self._processing_tasks[entry.path] = entry_task
 
                     # Avoid late binding problem by adding the cleanup callback in a function
-                    def add_done_callback(t: asyncio.Task, e: models.FSEntry):
+                    def add_done_callback(t: asyncio.Task, e: dbmodels.FSEntry):
                         t.add_done_callback(lambda _: self._processing_tasks.pop(e.path))
 
                     add_done_callback(entry_task, entry)
@@ -302,7 +302,7 @@ class Backup:
                 # the transaction.
                 entry_iterator.close()
 
-    async def _dispatch(self, entry: models.FSEntry):
+    async def _dispatch(self, entry: dbmodels.FSEntry):
         """This is the launch point of the asyncio Task to process a single FSEntry
         for backup
 
@@ -315,7 +315,7 @@ class Backup:
 
         child_entries = list(
             self.db.query(
-                models.FSEntry,
+                dbmodels.FSEntry,
                 "SELECT * FROM fsentry WHERE parent=?",
                 (entry.id,),
             )
@@ -325,7 +325,7 @@ class Backup:
         child_entries.sort(key=attrgetter("name"))
 
         # This coroutine is called from _process_entry() to perform an upload
-        async def upload(req: ObjectRequest) -> models.Object:
+        async def upload(req: ObjectRequest) -> dbmodels.Object:
             with perf_block("put_object"):
                 obj = await put_object(req)
             self.progress.objects_processed += 1
@@ -348,7 +348,7 @@ class Backup:
         self._finalize_entry(entry, result)
         logger.log(5, "process_entry finished for %s", entry)
 
-    def _finalize_entry(self, e: models.FSEntry, result: _ProcessingResult | None):
+    def _finalize_entry(self, e: dbmodels.FSEntry, result: _ProcessingResult | None):
         self.progress.count_progress += 1
         if e.st_mode and e.st_size and stat.S_ISREG(e.st_mode):
             self.progress.size_progress += e.st_size
@@ -375,9 +375,9 @@ class Backup:
 
 
 async def _process_entry(
-    entry: models.FSEntry,
-    children: list[models.FSEntry],
-    upload: Callable[[ObjectRequest], Coroutine[None, None, models.Object]],
+    entry: dbmodels.FSEntry,
+    children: list[dbmodels.FSEntry],
+    upload: Callable[[ObjectRequest], Coroutine[None, None, dbmodels.Object]],
     params: _TuningParams,
     progress: _EntryProgress,
 ) -> _ProcessingResult | None:
@@ -405,7 +405,7 @@ async def _process_entry(
     progress.started = True
     try:
         stat_result = os.lstat(entry.path)
-    except (FileNotFoundError, NotADirectoryError):
+    except FileNotFoundError, NotADirectoryError:
         logger.info("%s: File disappeared", entry.printable_path)
         return None
 
@@ -469,16 +469,16 @@ async def _process_entry(
 
 
 async def _process_file_entry(
-    entry: models.FSEntry,
+    entry: dbmodels.FSEntry,
     stat_result: os.stat_result,
-    upload: Callable[[ObjectRequest], Coroutine[None, None, models.Object]],
+    upload: Callable[[ObjectRequest], Coroutine[None, None, dbmodels.Object]],
     params: _TuningParams,
     progress: _EntryProgress,
 ) -> _ProcessingResult | None:
     """Process a single file entry"""
     progress.bytes_total = stat_result.st_size
     payload: io.BytesIO | None
-    blob_objs: list[tuple[int, models.Object]] = []
+    blob_objs: list[tuple[int, dbmodels.Object]] = []
 
     async def submit_blob_upload(p: int, c: bytes):
         obj = await upload(

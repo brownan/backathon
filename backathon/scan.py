@@ -9,7 +9,7 @@ from collections.abc import Collection
 import pydantic
 from rich import filesize
 
-from backathon import models
+from backathon import dbmodels
 from backathon.db import Database
 
 logger = logging.getLogger("backathon.scan")
@@ -67,7 +67,7 @@ def scan(
         with db.cursor() as cursor:
             progress.total = cursor.execute("SELECT COUNT(*) FROM fsentry").fetchone()[0]
         with db.atomic(immediate=True):
-            for entry in db.query(models.FSEntry, "SELECT * FROM fsentry"):
+            for entry in db.query(dbmodels.FSEntry, "SELECT * FROM fsentry"):
                 scan_entry(db, entry, rescan_dirs=rescan_dirs, excludes=exclude_patterns)
                 if progress_callback is not None:
                     progress.scanned += 1
@@ -84,7 +84,7 @@ def scan(
                 if not cursor.fetchone():
                     break
 
-            obj_iterator = db.query(models.FSEntry, "SELECT * FROM fsentry WHERE new")
+            obj_iterator = db.query(dbmodels.FSEntry, "SELECT * FROM fsentry WHERE new")
             for entry in obj_iterator:
                 scan_entry(db, entry, excludes=exclude_patterns)
                 if progress_callback is not None:
@@ -166,7 +166,7 @@ def scan(
 
 def scan_entry(
     db: Database,
-    entry: models.FSEntry,
+    entry: dbmodels.FSEntry,
     *,
     rescan_dirs: bool = False,
     excludes: Collection[str],
@@ -225,7 +225,7 @@ def scan_entry(
         if is_dir:
             children = list(
                 db.query(
-                    models.FSEntry, "SELECT * FROM fsentry WHERE parent=?", (entry.id,)
+                    dbmodels.FSEntry, "SELECT * FROM fsentry WHERE parent=?", (entry.id,)
                 )
             )
 
@@ -246,7 +246,7 @@ def scan_entry(
                 if any(newpath.match(p) for p in excludes):
                     continue
 
-                encoded_path = models.FSEntry.encode_path(newpath)
+                encoded_path = dbmodels.FSEntry.encode_path(newpath)
                 try:
                     with db.cursor() as cursor:
                         cursor.execute(
@@ -261,7 +261,7 @@ def scan_entry(
                     with db.cursor() as cursor:
                         cursor.execute(
                             "UPDATE fsentry SET parent=? WHERE path=?",
-                            (entry.id, models.FSEntry.encode_path(newpath)),
+                            (entry.id, dbmodels.FSEntry.encode_path(newpath)),
                         )
             if new_names:
                 logger.log(

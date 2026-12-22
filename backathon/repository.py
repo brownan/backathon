@@ -20,10 +20,11 @@ import backathon.recover
 import backathon.restore
 import backathon.scan
 import backathon.settings
-from backathon import models
+from backathon import dbmodels
 from backathon import repoobject
 from backathon.backup import ObjectRequest
 from backathon.db import Database
+from backathon.dbmodels import FSEntry
 from backathon.encryption.base import EncrypterBase
 from backathon.encryption.base import Payload
 from backathon.encryption.nacl import NaclEncrypter
@@ -32,11 +33,10 @@ from backathon.exceptions import CorruptedRepository
 from backathon.job import Job
 from backathon.job import JobSupervisor
 from backathon.job import JobTypes
-from backathon.models import FSEntry
-from backathon.models import ObjIDType
 from backathon.proftools import perf_block
 from backathon.repoobject import RawPayload
 from backathon.storage.base import StorageBase
+from backathon.types import ObjIDType
 
 logger = logging.getLogger("backathon.repository")
 
@@ -167,12 +167,12 @@ class Backathon:
         with self.db.cursor() as cursor:
             cursor.execute(
                 "INSERT INTO fsentry (path) VALUES (?) RETURNING id",
-                (models.FSEntry.encode_path(root_path),),
+                (dbmodels.FSEntry.encode_path(root_path),),
             )
             new_id = cursor.fetchone()[0]
             return next(
                 self.db.query(
-                    models.FSEntry, "SELECT * FROM fsentry WHERE id = ?", (new_id,)
+                    dbmodels.FSEntry, "SELECT * FROM fsentry WHERE id = ?", (new_id,)
                 )
             )
 
@@ -180,12 +180,12 @@ class Backathon:
         with self.db.cursor() as cursor:
             cursor.execute(
                 "DELETE FROM fsentry WHERE path=? AND parent IS NULL",
-                (models.FSEntry.encode_path(root_path),),
+                (dbmodels.FSEntry.encode_path(root_path),),
             )
 
-    def get_roots(self) -> list[models.FSEntry]:
+    def get_roots(self) -> list[dbmodels.FSEntry]:
         return list(
-            self.db.query(models.FSEntry, "SELECT * FROM fsentry WHERE parent IS NULL")
+            self.db.query(dbmodels.FSEntry, "SELECT * FROM fsentry WHERE parent IS NULL")
         )
 
     def launch_scan(
@@ -258,7 +258,7 @@ class Backathon:
 
     def _make_obj_putter(
         self, db: Database
-    ) -> Callable[[ObjectRequest], Awaitable[models.Object]]:
+    ) -> Callable[[ObjectRequest], Awaitable[dbmodels.Object]]:
         compressor: Compressor | None = None
         if db.config.enable_compression:
             compressor = repoobject.compress_payload
@@ -321,7 +321,7 @@ def make_obj_putter(
     compressor: Compressor | None,
     encrypter: EncrypterBase,
     storage: StorageBase,
-) -> Callable[[ObjectRequest], Awaitable[models.Object]]:
+) -> Callable[[ObjectRequest], Awaitable[dbmodels.Object]]:
     """Returns an object putter function
 
     The object putter takes care of coordinating the operations that must be done
@@ -340,7 +340,7 @@ def make_obj_putter(
 
     """
 
-    async def put_object(obj_req: ObjectRequest) -> models.Object:
+    async def put_object(obj_req: ObjectRequest) -> dbmodels.Object:
         # Create the raw payload, including calculation of the objid
         # While this is a CPU-bound routine, we perform it in the main thread with
         # the event loop. From experimentation, I've found the blake2b hash algorithm is
@@ -355,7 +355,7 @@ def make_obj_putter(
             cursor.execute("SELECT * FROM objects WHERE objid=?", (objid,))
             row = cursor.fetchone()
             if row is not None:
-                obj = models.Object.model_validate(row)
+                obj = dbmodels.Object.model_validate(row)
                 obj.from_cache = True
                 return obj
 
@@ -407,7 +407,7 @@ def make_snapshot_putter(
                 (path, root, timestamp),
             )
             snapshot_id = cursor.fetchone()[0]
-            snapshot = models.Snapshot(
+            snapshot = dbmodels.Snapshot(
                 id=snapshot_id,
                 path=path,
                 root=root,
