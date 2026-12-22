@@ -193,57 +193,47 @@ def non_reentrant(func: Callable[P, Awaitable[R]]) -> Callable[P, Awaitable[R]]:
     return new_func
 
 
-class Bus(Generic[_T]):
-    """Simple event bus"""
+class _CloseSignal:
+    """Sentinel type used to signal the end of a watched state stream."""
 
-    def __init__(self):
-        self.listeners: list[asyncio.Queue[_T]] = []
 
-    def send(self, obj: _T):
-        """Put an event onto the bus"""
-        for listener in self.listeners:
-            listener.put_nowait(obj)
-
-    async def listen(self) -> AsyncIterator[_T]:
-        """Returns an async iterator over events"""
-        q: asyncio.Queue[_T] = asyncio.Queue()
-        self.listeners.append(q)
-        try:
-            while True:
-                value = await q.get()
-                yield value
-        finally:
-            self.listeners.remove(q)
-
-    async def wait(self) -> _T:
-        """Waits for the next event and returns it"""
-        async for item in self.listen():
-            return item
-        raise AssertionError()
+_CLOSE_SIGNAL = _CloseSignal()
 
 
 class StateTracker(Generic[_T]):
-    """Tracks some state. Same as Bus but explicitly stores an object and gets
-    automatically pushed to each listener immediately upon beginning to listen
-
-    """
+    """Tracks some state. Watchers get the initial state, and then any state updates."""
 
     def __init__(self, initial_state: _T):
-        self.listeners: list[asyncio.Queue[_T]] = []
+        self._listeners: set[asyncio.Queue[_T | _CloseSignal]] = set()
         self._current_state = initial_state
+        self._closed = False
 
     def update_state(self, new_state: _T):
+        if self._closed:
+            raise RuntimeError("StateTracker was closed")
         self._current_state = new_state
-        for listener in self.listeners:
+        for listener in self._listeners:
             listener.put_nowait(new_state)
 
     async def watch(self) -> AsyncIterator[_T]:
-        q: asyncio.Queue[_T] = asyncio.Queue()
-        self.listeners.append(q)
+        if self._closed:
+            return
+        q: asyncio.Queue[_T | _CloseSignal] = asyncio.Queue()
+        self._listeners.add(q)
         try:
             yield self._current_state
             while True:
                 value = await q.get()
+                if isinstance(value, _CloseSignal):
+                    return
                 yield value
         finally:
-            self.listeners.remove(q)
+            self._listeners.remove(q)
+
+    def __aiter__(self) -> AsyncIterator[_T]:
+        return self.watch()
+
+    def close(self):
+        self._closed = True
+        for listener in self._listeners:
+            listener.put_nowait(_CLOSE_SIGNAL)

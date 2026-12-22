@@ -13,7 +13,7 @@ from typing import cast
 from pydantic import BaseModel
 from pydantic import JsonValue
 
-from backathon.asyncutils import Bus
+from backathon.asyncutils import StateTracker
 from backathon.exceptions import ObjectDoesNotExist
 
 if TYPE_CHECKING:
@@ -60,7 +60,7 @@ class JobInfo(BaseModel):
     def insert(
         cls,
         db: Database,
-        job_event_bus: Bus[JobInfo],
+        job_event_bus: StateTracker[JobInfo | None],
         job_type: JobTypes,
         start_time: datetime.datetime,
         kwargs: dict[str, JsonValue],
@@ -87,10 +87,10 @@ class JobInfo(BaseModel):
             kwargs=kwargs,
             status=status,
         )
-        job_event_bus.send(job_obj)
+        job_event_bus.update_state(job_obj)
         return job_obj
 
-    def update(self, db: Database, job_event_bus: Bus[JobInfo]) -> None:
+    def update(self, db: Database, job_event_bus: StateTracker[JobInfo | None]) -> None:
         with db.cursor() as cursor:
             cursor.execute(
                 """
@@ -105,7 +105,7 @@ class JobInfo(BaseModel):
                     self.id,
                 ),
             )
-        job_event_bus.send(self)
+        job_event_bus.update_state(self)
 
     @classmethod
     def get(cls, db: Database, job_id: int) -> JobInfo:
@@ -165,7 +165,7 @@ class JobSupervisor:
     def __init__(self, db: Database):
         self._current_job: Job | None = None
         self._db = db
-        self.job_updates = Bus[JobInfo]()
+        self.job_updates = StateTracker[JobInfo | None](None)
 
     def get_current_job(self) -> Job | None:
         return self._current_job
@@ -217,6 +217,7 @@ class JobSupervisor:
                     info.update(self._db, self.job_updates)
                 except Exception:
                     logger.exception("Error finalizing job %s", info)
+                self.job_updates.update_state(None)
 
             self._current_job.task = None
             self._current_job = None
