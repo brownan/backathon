@@ -46,7 +46,8 @@ MIGRATIONS: list[list[str]] = [
             uploaded_size INTEGER,
             file_size INTEGER,
             last_modified_time TEXT,
-            sha1 BLOB
+            sha1 BLOB,
+            placeholder BOOLEAN
         )""",
         """CREATE TABLE object_relations (
             parent BLOB NOT NULL REFERENCES objects (objid) ON DELETE CASCADE DEFERRABLE INITIALLY DEFERRED,

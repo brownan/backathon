@@ -57,6 +57,14 @@ class Object(BaseModel):
         WrapSerializer(func=lambda b, _: b.hex(), when_used="json-unless-none"),
     ]
 
+    # Placeholder indicates the local database knows of the existence of this object in
+    # the remote repository, but nothing else (such as its child relations) is known.
+    placeholder: bool = False
+
+    # Not stored in the database. Informative field that object putters use when returning
+    # the stored object indicating the object already existed, and what's being returned
+    # is the existing cached object instead of a newly created object. Used for metering
+    # how much data was actually uploaded.
     from_cache: Annotated[bool, Field(exclude=True, repr=False)] = False
 
     @property

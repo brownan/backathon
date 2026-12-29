@@ -112,7 +112,11 @@ class EntryRef(NamedTuple):
 
 
 class ObjectHeader(BaseModel):
-    """Information that gets serialized into the top of every object payload"""
+    """Information that gets serialized into the top of every object payload
+
+    note: `blobs` field is relevant only for FILE types, and `entries` field is relevant
+    only for TREE types
+    """
 
     type: ObjectType
     length: int
