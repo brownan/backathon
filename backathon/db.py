@@ -106,7 +106,7 @@ class CursorWrapper:
     def __init__(self, c: sqlite3.Cursor):
         self.cursor = c
 
-    def execute(self, sql, param_list=()):
+    def execute(self, sql: str, param_list: tuple = ()):
         sql_logger.debug(
             "Executing sql on conn %s:\n%s\n%r",
             id(self.cursor.connection),
@@ -116,7 +116,7 @@ class CursorWrapper:
         )
         return self.cursor.execute(sql, param_list)
 
-    def executemany(self, sql, param_list=()):
+    def executemany(self, sql: str, param_list: tuple = ()):
         sql_logger.debug(
             "Executemany on conn %s:\n%s\n%r",
             id(self.cursor.connection),
@@ -126,7 +126,7 @@ class CursorWrapper:
         )
         return self.cursor.executemany(sql, param_list)
 
-    def __getattr__(self, item):
+    def __getattr__(self, item: str):
         return getattr(self.cursor, item)
 
 
@@ -200,7 +200,7 @@ class Database:
         cursor.execute("PRAGMA synchronous=NORMAL")
         cursor.execute("PRAGMA foreign_keys=ON")
         cursor.execute("PRAGMA auto_vacuum=INCREMENTAL")
-        if os.cpu_count() or 0 > 2:
+        if (os.cpu_count() or 0) > 2:
             cursor.execute("PRAGMA threads=2")
         cursor.execute("PRAGMA optimize=0x10002")
         cursor.close()
